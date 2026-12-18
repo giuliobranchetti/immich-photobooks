@@ -1,0 +1,12 @@
+services:
+  folio:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${FOLIO_BIND:-127.0.0.1}:${FOLIO_PORT:-3000}:3000"
+    environment:
+      STUDIO_PASSWORD: ${STUDIO_PASSWORD:-}
+    volumes:
+      - archivio:/data
+volumes:
+  archivio:

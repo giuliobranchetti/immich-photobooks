@@ -1,0 +1,6 @@
+__pycache__/
+data/
+.env
+.venv/
+
+folio-backup*.tar.gz
