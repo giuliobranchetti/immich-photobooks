@@ -1,4 +1,4 @@
-"""Integration checks with a paginated Immich fixture and a real Folio process."""
+"""Integration checks with a paginated Immich fixture and a real photobooks process."""
 
 import io
 import json

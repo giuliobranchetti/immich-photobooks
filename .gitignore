@@ -4,3 +4,4 @@ data/
 .venv/
 
 folio-backup*.tar.gz
+photobooks-backup*.tar.gz

@@ -1,9 +1,9 @@
 services:
-  folio:
+  photobooks:
     build: .
     restart: unless-stopped
     ports:
-      - "${FOLIO_BIND:-127.0.0.1}:${FOLIO_PORT:-3000}:3000"
+      - "${PHOTOBOOKS_BIND:-${FOLIO_BIND:-127.0.0.1}}:${PHOTOBOOKS_PORT:-${FOLIO_PORT:-3000}}:3000"
     environment:
       STUDIO_PASSWORD: ${STUDIO_PASSWORD:-}
     volumes:

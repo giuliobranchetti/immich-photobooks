@@ -129,11 +129,6 @@ header {
     0 87%
   );
 }
-.brandline {
-  height: 23px;
-  border-left: 1px solid var(--line);
-}
-.studio-name,
 .muted,
 small {
   color: var(--muted);
@@ -748,12 +743,6 @@ input[type="url"] {
   }
   .tray {
     padding: 10px;
-  }
-  .brandline {
-    display: none;
-  }
-  .studio-name {
-    font-size: 0.84rem;
   }
   .libraryline {
     flex-wrap: wrap;

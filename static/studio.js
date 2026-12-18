@@ -165,7 +165,7 @@ async function home() {
   if (token !== loadToken) return;
   app.className = "home";
   app.innerHTML =
-    '<section class="hero"><div class="hero-copy"><h1>Studio fotolibri</h1><p>Scegli le foto, componi le pagine e crea il tuo libro da stampare.</p>' +
+    '<section class="hero"><div class="hero-copy"><h1>photobooks</h1><p>Scegli le foto, componi le pagine e crea il tuo libro da stampare.</p>' +
     btn("new", "Nuovo fotolibro", "plus", "primary") +
     '</div><div class="art" aria-hidden="true"><div class="underbook"></div><div class="still"><img src="/paesaggio.webp" alt=""></div></div></section><div class="sectionhead"><h2>I miei fotolibri</h2><span class="count">' +
     books.length +
