@@ -27,7 +27,7 @@ except ImportError:
     pass
 
 from models import Book, NewBook
-from render import cover_image, pdf
+from render import cover_image, pdf, title_image
 
 ROOT = Path(os.environ.get("DATA_DIR", "data")).resolve()
 ARCHIVE = ROOT / "photos"
@@ -93,6 +93,10 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class ImmichBadRequest(HTTPException):
+    """The upstream API rejected a well-formed photobooks request."""
+
+
 def remote(path, payload=None, settings=None):
     url, key = settings or config()
     if not url:
@@ -105,10 +109,21 @@ def remote(path, payload=None, settings=None):
     try:
         return build_opener(NoRedirect()).open(request, timeout=60)
     except HTTPError as e:
-        raise HTTPException(
-            502,
-            f"Immich ha risposto con HTTP {e.code}. Controlla URL e permessi della chiave.",
-        ) from e
+        detail = f"Immich ha risposto con HTTP {e.code}."
+        if e.code == 400:
+            try:
+                error = json.loads(e.read(8192))
+            except (ValueError, UnicodeError):
+                error = {}
+            message = error.get("message") if isinstance(error, dict) else None
+            if isinstance(message, list):
+                message = "; ".join(m for m in message if isinstance(m, str))
+            if isinstance(message, str) and message:
+                detail += " " + message.replace(key, "[omessa]")[:500]
+            raise ImmichBadRequest(502, detail) from e
+        if e.code in (401, 403):
+            detail += " Controlla la chiave API e i suoi permessi."
+        raise HTTPException(502, detail) from e
     except (URLError, TimeoutError, OSError) as e:
         raise HTTPException(502, "Immich non è raggiungibile dal server.") from e
 
@@ -158,7 +173,6 @@ def library(album: UUID | None = None, cursor: str = "", page: int = 1):
     query = {
         "type": "IMAGE",
         "size": 60,
-        "orderBy": {"field": "fileCreatedAt", "direction": "desc"},
     }
     if album:
         query["albumIds"] = [str(album)]
@@ -166,7 +180,20 @@ def library(album: UUID | None = None, cursor: str = "", page: int = 1):
         query["cursor"] = cursor
     elif page > 1:
         query["page"] = page
-    result = fetch("/search/metadata", query)["assets"]
+    try:
+        # Keep the default chronological ordering. Some Immich versions reject orderBy.
+        result = fetch("/search/metadata", query)["assets"]
+    except ImmichBadRequest:
+        if not album or cursor or page > 1:
+            raise
+        # Older album endpoints return their full membership directly.
+        membership = fetch(f"/albums/{album}").get("assets")
+        if not isinstance(membership, list):
+            raise
+        result = {
+            "items": [asset for asset in membership if asset.get("type") == "IMAGE"]
+        }
+
     return {
         "items": [
             {
@@ -264,7 +291,7 @@ def books():
                 "cover": b.cover,
                 "revision": b.revision,
                 "updated": updated,
-                "pages": 1 + sum(s.pages for s in b.spreads),
+                "pages": 2 + sum(s.pages for s in b.spreads),
                 "photos": len(b.photos),
             }
         )
@@ -294,6 +321,15 @@ def save(id: UUID, b: Book):
     previous = b.revision
     b.revision += 1
     with db() as conn:
+        current = conn.execute(
+            "SELECT json_extract(body,'$.format'), json_array_length(body,'$.photos') "
+            "FROM books WHERE id=? AND json_extract(body,'$.revision')=?",
+            (str(id), previous),
+        ).fetchone()
+        if current and current[0] != b.format and current[1] and b.photos:
+            raise HTTPException(
+                422, "Il formato è bloccato perché il libro contiene foto importate."
+            )
         changed = conn.execute(
             "UPDATE books SET body=?,updated=CURRENT_TIMESTAMP WHERE id=? AND json_extract(body,'$.revision')=?",
             (b.model_dump_json(), str(id), previous),
@@ -311,6 +347,13 @@ def cover(id: UUID):
     out = BytesIO()
     cover_image(read_book(id), ARCHIVE, 840).save(out, "JPEG", quality=90)
     return Response(out.getvalue(), media_type="image/jpeg")
+
+
+@app.get("/api/books/{id}/cover-title")
+def cover_title(id: UUID):
+    out = BytesIO()
+    title_image(read_book(id), 840).save(out, "PNG")
+    return Response(out.getvalue(), media_type="image/png")
 
 
 @app.get("/api/books/{id}/pdf")

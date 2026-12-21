@@ -9,7 +9,12 @@ from reportlab.pdfgen.canvas import Canvas
 
 from models import FORMATS
 
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
+FONTS = {
+    "serif": "DejaVuSerif.ttf",
+    "sans": "DejaVuSans.ttf",
+    "mono": "DejaVuSansMono.ttf",
+}
 
 
 def position(iw, ih, x, y, w, h, fx, fy):
@@ -17,29 +22,13 @@ def position(iw, ih, x, y, w, h, fx, fy):
     return x + (w - iw * scale) * fx, y + (h - ih * scale) * fy, iw * scale, ih * scale
 
 
-def cover_image(book, archive, width):
+def title_image(book, width):
     a, b = FORMATS[book.format]
     height = round(width * b / a)
-    page = Image.new("RGB", (width, height), "#1e4c40")
-    if book.cover:
-        with Image.open(archive / str(book.cover) / "print.jpg") as photo:
-            x, y, w, h = position(
-                *photo.size, 0, 0, width, height, book.coverCrop.fx, book.coverCrop.fy
-            )
-            source = (
-                -x * photo.width / w,
-                -y * photo.height / h,
-                (width - x) * photo.width / w,
-                (height - y) * photo.height / h,
-            )
-            source = tuple(
-                max(0, min(v, photo.size[i % 2])) for i, v in enumerate(source)
-            )
-            page = photo.resize(page.size, Image.Resampling.LANCZOS, box=source)
-    draw = ImageDraw.Draw(page)
-    size = int(width * 0.102)
+    style = book.titleStyle
+    size = max(1, round(width * style.size))
     while True:
-        font = ImageFont.truetype(FONT, size)
+        font = ImageFont.truetype(str(FONT_DIR / FONTS[style.font]), size)
         lines = [""]
         for word in book.title.split():
             candidate = (lines[-1] + " " + word).strip()
@@ -53,23 +42,63 @@ def cover_image(book, archive, width):
         ):
             break
         size = max(1, int(size * 0.9))
-    y = height - width * 0.1 - len(lines) * size * 1.25
+    line_height = round(size * 1.25)
+    title = Image.new("RGBA", (width, len(lines) * line_height))
+    draw = ImageDraw.Draw(title)
+    for i, line in enumerate(lines):
+        length = font.getlength(line)
+        x = {
+            "left": width * 0.08,
+            "center": (width - length) / 2,
+            "right": width * 0.92 - length,
+        }[style.align]
+        draw.text(
+            (x, i * line_height),
+            line,
+            font=font,
+            fill="white",
+            stroke_width=round(width * 0.0008),
+            stroke_fill="#24362e",
+        )
+    return title
+
+
+def cover_image(book, archive, width):
+    a, b = FORMATS[book.format]
+    height = round(width * b / a)
+    page = Image.new("RGB", (width, height), "#1e4c40")
     if book.cover:
-        # Keep the cover photograph visible while ensuring title contrast.
-        shade = Image.new("RGBA", (1, height))
-        start = max(0, int(y - height * 0.18))
+        f = book.coverCrop
+        with Image.open(archive / str(book.cover) / "print.jpg") as photo:
+            x, y, w, h = f.x * width, f.y * height, f.w * width, f.h * height
+            dx, dy, dw, dh = position(*photo.size, x, y, w, h, f.fx, f.fy)
+            l, t, r, bt = (
+                max(0, round(x)),
+                max(0, round(y)),
+                min(width, round(x + w)),
+                min(height, round(y + h)),
+            )
+            if r > l and bt > t:
+                box = (
+                    (l - dx) * photo.width / dw,
+                    (t - dy) * photo.height / dh,
+                    (r - dx) * photo.width / dw,
+                    (bt - dy) * photo.height / dh,
+                )
+                source = tuple(
+                    max(0, min(v, photo.size[i % 2])) for i, v in enumerate(box)
+                )
+                page.paste(
+                    photo.resize((r - l, bt - t), Image.Resampling.LANCZOS, box=source),
+                    (l, t),
+                )
+        shade = Image.new("L", (1, height))
         shade.putdata(
-            [
-                (0, 0, 0, round(170 * max(0, (i - start) / (height - start)) ** 0.45))
-                for i in range(height)
-            ]
+            [round(150 * max(0, (i / height - 0.6) / 0.4)) for i in range(height)]
         )
-        page.paste(
-            shade.resize(page.size), mask=shade.getchannel("A").resize(page.size)
-        )
-    for line in lines:
-        draw.text((width * 0.08, y), line, font=font, fill="white")
-        y += size * 1.25
+        page.paste((0, 0, 0), (0, 0, width, height), shade.resize(page.size))
+    title = title_image(book, width)
+    page.paste(title, (0, height - round(0.1 * width) - title.height), title)
     return page
 
 
@@ -84,6 +113,7 @@ def pdf(book, archive: Path):
 
     c.drawImage(ImageReader(cover), 0, 0, pw, ph)
     c.showPage()
+    c.showPage()  # Page 1 faces the cover and is intentionally blank.
     for spread in book.spreads:
         sw = pw * spread.pages
         for leaf in range(spread.pages):

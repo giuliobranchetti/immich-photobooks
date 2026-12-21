@@ -1,4 +1,18 @@
 const paths = {
+  left: '<path d="M4 5h16M4 10h10M4 15h16M4 20h10"/>',
+  center: '<path d="M4 5h16M7 10h10M4 15h16M7 20h10"/>',
+  right: '<path d="M4 5h16M10 10h10M4 15h16M10 20h10"/>',
+  font: '<path d="M4 19 10 5l6 14M6 14h8m2-4h6m-3 0v9"/>',
+  minus: '<path d="M5 12h14"/>',
+  ratio:
+    '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="m8 15 8-6m-4 0h4v4"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  unlock:
+    '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0"/>',
+  width: '<path d="M3 4v16M21 4v16M6 12h12m-9-3-3 3 3 3m6-6 3 3-3 3"/>',
+  height: '<path d="M4 3h16M4 21h16M12 6v12m-3-9 3-3 3 3m-6 6 3 3 3-3"/>',
+  layer: '<path d="m3 13 9 5 9-5M3 17l9 5 9-5M3 8l9-5 9 5-9 5z"/>',
+  trash: '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
   settings:
     '<circle cx="12" cy="12" r="3"/><path d="m9 3-.8 2.4-2.4 1L3.4 6 2 9l2 1.8v2.5L2 15l1.5 3 2.4-.4 2.3 1L9 21h5l.8-2.4 2.4-1 2.4.4 1.4-3-2-1.8v-2.5L21 9l-1.5-3-2.4.4-2.3-1L14 3Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',

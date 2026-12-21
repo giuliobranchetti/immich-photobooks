@@ -34,6 +34,7 @@ def jpeg():
 class Immich(BaseHTTPRequestHandler):
     downloads = 0
     fail_once = False
+    reject_album_filter = False
 
     def log_message(self, *args):
         pass
@@ -52,6 +53,19 @@ class Immich(BaseHTTPRequestHandler):
             return self.send({}, status=403)
         if self.path == "/api/albums":
             return self.send([{"id": ALBUM, "albumName": "Viaggio"}])
+        if self.path == "/api/albums/" + ALBUM:
+            return self.send(
+                {
+                    "assets": [
+                        {"id": PHOTO_A, "originalFileName": "Uno.jpg", "type": "IMAGE"},
+                        {
+                            "id": PHOTO_B,
+                            "originalFileName": "Video.mp4",
+                            "type": "VIDEO",
+                        },
+                    ]
+                }
+            )
         if self.path.endswith("/original"):
             if self.fail_once:
                 Immich.fail_once = False
@@ -68,6 +82,8 @@ class Immich(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path != "/api/search/metadata" or data["type"] != "IMAGE":
             return self.send({}, status=400)
+        if "orderBy" in data or (self.reject_album_filter and "albumIds" in data):
+            return self.send({"message": ["property should not exist"]}, status=400)
         if "albumIds" in data and data["albumIds"] != [ALBUM]:
             return self.send({}, status=400)
         second = data.get("cursor") == "page-2"
@@ -147,6 +163,18 @@ class Fixture:
 
 
 class Workflow(unittest.TestCase):
+    def test_album_on_server_without_album_search_filter(self):
+        f = Fixture()
+        self.addCleanup(f.close)
+        Immich.reject_album_filter = True
+        self.addCleanup(setattr, Immich, "reject_album_filter", False)
+        f.call("settings", "PUT", {"url": f.url, "key": "test-key"})
+        self.assertEqual(f.call("library")["items"][0]["id"], PHOTO_A)
+        album = f.call("library?album=" + ALBUM)
+        self.assertEqual([a["id"] for a in album["items"]], [PHOTO_A])
+        self.assertIsNone(album["cursor"])
+        self.assertIsNone(album["page"])
+
     def test_import_resume_archive_reuse_offline_pdf_and_restart(self):
         f = Fixture()
         self.addCleanup(f.close)
@@ -180,12 +208,40 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(HTTPError) as err:
             f.call(path, "PUT", book)
         self.assertEqual(err.exception.code, 409)
+        saved = f.call(path)
+        self.assertEqual(saved["format"], "orizzontale")
+        saved["format"] = "verticale"
+        with self.assertRaises(HTTPError) as err:
+            f.call(path, "PUT", saved)
+        self.assertEqual(err.exception.code, 422)
+        resized = f.call(path)
+        frame = resized["spreads"][0]["frames"][0]
+        self.assertFalse(frame["locked"])
+        frame.update(locked=True, y=-0.2, h=1.6)
+        f.call(path, "PUT", resized)
         f.immich.shutdown()
         f.stop()
         f.start()
         self.assertEqual(len(f.call("books")), 2)
-        self.assertEqual(f.call(path)["cover"], local)
+        restored = f.call(path)
+        self.assertEqual(restored["cover"], local)
+        self.assertEqual(restored["spreads"][0]["frames"][0], frame)
         self.assertEqual(f.call("photo/" + local + "/thumb", raw=True)[:2], b"\xff\xd8")
         pdf = f.call(path + "/pdf", raw=True)
         self.assertTrue(pdf.startswith(b"%PDF-"))
-        self.assertEqual(pdf.count(b"/Type /Page\n"), 3)
+        self.assertEqual(pdf.count(b"/Type /Page\n"), 4)
+
+
+class FoldRegression(unittest.TestCase):
+    def test_legacy_masks_after_resizing_left_photo(self):
+        from models import Spread
+
+        photo = uuid4()
+        left = dict(id=uuid4(), photo=photo, x=0.03, y=0.1, w=0.4, h=0.7, clip=(0, 0.9))
+        right = dict(id=uuid4(), photo=photo, x=0.05, y=0, w=0.5, h=1, clip=(0.9, 1))
+        spread = Spread(frames=[left, right])
+        self.assertEqual(len(spread.frames), 1)
+        self.assertEqual(spread.frames[0].id, left["id"])
+        self.assertEqual(spread.frames[0].clip, (0, 1))
+        left["clip"] = (0, 1)
+        self.assertEqual(len(Spread(frames=[left, right]).frames), 2)
